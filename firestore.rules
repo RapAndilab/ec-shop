@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return request.auth.uid == uid;
+    }
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isAdmin() {
+      return isAuthenticated() && getUserRole() == 'admin';
+    }
+    function isSeller() {
+      return isAuthenticated() && getUserRole() == 'seller';
+    }
+    function isBuyer() {
+      return isAuthenticated() && getUserRole() == 'buyer';
+    }
+
+    // Users
+    match /users/{uid} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Stores
+    match /stores/{sellerId} {
+      allow read: if true;
+      allow create: if isOwner(sellerId) && isSeller();
+      allow update: if isOwner(sellerId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Products
+    match /products/{productId} {
+      allow read: if true;
+      allow create: if isSeller();
+      allow update: if (isSeller() && resource.data.sellerId == request.auth.uid) || isAdmin();
+      allow delete: if (isSeller() && resource.data.sellerId == request.auth.uid) || isAdmin();
+    }
+
+    // Carts
+    match /carts/{buyerId} {
+      allow read, write: if isOwner(buyerId);
+    }
+
+    // Orders
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.buyerId == request.auth.uid ||
+         resource.data.sellerId == request.auth.uid ||
+         getUserRole() == 'admin');
+      allow create: if isBuyer();
+      allow update: if isAuthenticated() &&
+        (resource.data.buyerId == request.auth.uid ||
+         resource.data.sellerId == request.auth.uid ||
+         getUserRole() == 'admin');
+      allow delete: if isAdmin();
+    }
+
+    // Config
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
